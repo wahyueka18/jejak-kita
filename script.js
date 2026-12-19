@@ -1,12 +1,9 @@
 (function () {
   'use strict';
 
-  
   const SUPABASE_URL = 'https://wqacujdtzvvjbjmohlpb.supabase.co';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndxYWN1amR0enZ2amJqbW9obHBiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2Mjc0ODQsImV4cCI6MjExMzIwMzQ4NH0.wTVmGJ7uP6EHxGgdqW9X4j30cu4Xq3q9fsKwjFWp5Mo';
   const STORAGE_BUCKET = 'foto-kenangan';
-
-
 
   const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -29,11 +26,11 @@
   let showFavOnly = false;
   let viewMode = 'timeline';
   let lightboxIndex = 0;
+  let lightboxPhotoIndex = 0;
 
-  // Form edit state
+  // Form edit state (multi-foto)
   let editingMemoryId = null;
-  let pendingPhotoFile = null;
-  let pendingPhotoDataUrl = '';
+  let pendingPhotos = []; // [{ url: string, blob: Blob|null }]
   let pendingDeleteId = null;
 
   // DOM Elements
@@ -64,8 +61,8 @@
   const addForm = document.getElementById('add-memory-form');
   const btnSubmitMemory = document.getElementById('btn-submit-memory');
   const fPhotoFile = document.getElementById('f-photo-file');
+  const fPhotoGrid = document.getElementById('f-photo-grid');
   const fPhotoPreviewWrap = document.getElementById('f-photo-preview-wrap');
-  const fPhotoPreview = document.getElementById('f-photo-preview');
   const fPhotoEmptyHint = document.getElementById('f-photo-empty-hint');
 
   const settingsModal = document.getElementById('settings-modal');
@@ -79,6 +76,7 @@
   const btnLbPrev = document.getElementById('btn-lb-prev');
   const btnLbNext = document.getElementById('btn-lb-next');
   const lbMediaWrap = document.getElementById('lb-media-wrap');
+  const lbThumbs = document.getElementById('lb-thumbs');
   const lbCategory = document.getElementById('lb-category');
   const lbDate = document.getElementById('lb-date');
   const lbTitle = document.getElementById('lb-title');
@@ -99,6 +97,13 @@
   const toastWrap = document.getElementById('toast-wrap');
 
   // Utilities
+  function getMemoryPhotos(memory) {
+    if (Array.isArray(memory.photos) && memory.photos.length > 0) {
+      return memory.photos.filter(Boolean);
+    }
+    return memory.photo_url ? [memory.photo_url.trim()] : [];
+  }
+
   function showToast(msg) {
     const el = document.createElement('div');
     el.className = 'fade-up px-4 py-2.5 rounded-full bg-rose-950 text-white text-xs sm:text-sm font-medium shadow-lg';
@@ -190,13 +195,13 @@
   // ============================================================
   // DATA LAYER (SUPABASE REST + STORAGE / FALLBACK LOKAL)
   // ============================================================
- function sbHeaders(extra) {
-  const headers = { apikey: SUPABASE_ANON_KEY };
-  if (SUPABASE_ANON_KEY.startsWith('eyJ')) {
-    headers.Authorization = 'Bearer ' + SUPABASE_ANON_KEY;
+  function sbHeaders(extra) {
+    const headers = { apikey: SUPABASE_ANON_KEY };
+    if (SUPABASE_ANON_KEY.startsWith('eyJ')) {
+      headers.Authorization = 'Bearer ' + SUPABASE_ANON_KEY;
+    }
+    return Object.assign(headers, extra || {});
   }
-  return Object.assign(headers, extra || {});
-}
 
   async function uploadPhotoToSupabase(blob) {
     const filename = 'momen_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + '.jpg';
@@ -412,7 +417,8 @@
     const wrap = document.createElement('div');
     wrap.className = 'relative overflow-hidden rounded-2xl cursor-pointer group';
 
-    const src = (memory.photo_url || '').trim();
+    const photoList = getMemoryPhotos(memory);
+    const src = photoList[0] || '';
     if (src) {
       const img = document.createElement('img');
       img.src = src;
@@ -425,6 +431,14 @@
         wrap.appendChild(createNoPhotoBox(isGrid));
       };
       wrap.appendChild(img);
+
+      if (photoList.length > 1) {
+        const badge = document.createElement('span');
+        badge.className =
+          'absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-full bg-rose-950/75 text-white text-[11px] font-semibold shadow-sm';
+        badge.textContent = '📸 ' + photoList.length + ' foto';
+        wrap.appendChild(badge);
+      }
     } else {
       wrap.appendChild(createNoPhotoBox(isGrid));
     }
@@ -599,9 +613,10 @@
     memoriesContainer.appendChild(grid);
   }
 
-  // Lightbox
+  // Lightbox (mendukung geser banyak foto dalam 1 momen)
   function openLightbox(idx) {
     lightboxIndex = idx;
+    lightboxPhotoIndex = 0;
     renderLightboxContent();
     lightboxModal.classList.remove('hidden');
   }
@@ -617,16 +632,38 @@
       return;
     }
 
+    const photoList = getMemoryPhotos(memory);
+    if (lightboxPhotoIndex >= photoList.length) lightboxPhotoIndex = 0;
+
     lbMediaWrap.innerHTML = '';
-    const src = (memory.photo_url || '').trim();
+    const src = photoList[lightboxPhotoIndex] || '';
     if (src) {
       const img = document.createElement('img');
       img.src = src;
       img.alt = memory.title;
-      img.className = 'max-h-[48vh] md:max-h-[76vh] max-w-full object-contain rounded-2xl shadow-sm';
+      img.className = 'max-h-[46vh] md:max-h-[70vh] max-w-full object-contain rounded-2xl shadow-sm';
       lbMediaWrap.appendChild(img);
     } else {
       lbMediaWrap.appendChild(createNoPhotoBox(false));
+    }
+
+    if (lbThumbs) {
+      lbThumbs.innerHTML = '';
+      lbThumbs.classList.toggle('hidden', photoList.length <= 1);
+      photoList.forEach(function (url, pIdx) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className =
+          'w-12 h-12 rounded-lg overflow-hidden shrink-0 border-2 transition cursor-pointer ' +
+          (pIdx === lightboxPhotoIndex ? 'border-rose-600 scale-105' : 'border-transparent opacity-60 hover:opacity-100');
+        btn.innerHTML = '<img class="w-full h-full object-cover" />';
+        btn.querySelector('img').src = url;
+        btn.addEventListener('click', function () {
+          lightboxPhotoIndex = pIdx;
+          renderLightboxContent();
+        });
+        lbThumbs.appendChild(btn);
+      });
     }
 
     lbCategory.textContent = memory.category;
@@ -635,33 +672,46 @@
     lbLocation.textContent = '📍 ' + memory.location;
     lbAuthor.textContent = memory.author ? 'Ditulis oleh ' + memory.author : '';
     lbStory.textContent = memory.story;
-    lbCounter.textContent = (lightboxIndex + 1) + ' / ' + currentFiltered.length;
+    lbCounter.textContent =
+      photoList.length > 1
+        ? 'Foto ' + (lightboxPhotoIndex + 1) + '/' + photoList.length + ' • Momen ' + (lightboxIndex + 1) + '/' + currentFiltered.length
+        : (lightboxIndex + 1) + ' / ' + currentFiltered.length;
 
     lbFavIcon.textContent = memory.is_favorite ? '❤️' : '🤍';
     lbFavText.textContent = memory.is_favorite ? 'Momen Favorit' : 'Favorit';
 
-    const single = currentFiltered.length <= 1;
-    btnLbPrev.classList.toggle('hidden', single);
-    btnLbNext.classList.toggle('hidden', single);
+    const hideArrows = photoList.length <= 1 && currentFiltered.length <= 1;
+    btnLbPrev.classList.toggle('hidden', hideArrows);
+    btnLbNext.classList.toggle('hidden', hideArrows);
   }
 
-  // Add / Edit Modal
-  function resetPhotoPreview(url) {
-    if (url) {
-      fPhotoPreview.src = url;
-      fPhotoPreviewWrap.classList.remove('hidden');
-      fPhotoEmptyHint.classList.add('hidden');
-    } else {
-      fPhotoPreview.removeAttribute('src');
-      fPhotoPreviewWrap.classList.add('hidden');
-      fPhotoEmptyHint.classList.remove('hidden');
-    }
+  // Add / Edit Modal (Multi-Foto)
+  function renderPendingPhotoGrid() {
+    if (fPhotoPreviewWrap) fPhotoPreviewWrap.classList.add('hidden');
+    if (fPhotoEmptyHint) fPhotoEmptyHint.classList.remove('hidden');
+    if (!fPhotoGrid) return;
+
+    fPhotoGrid.innerHTML = '';
+    fPhotoGrid.classList.toggle('hidden', pendingPhotos.length === 0);
+
+    pendingPhotos.forEach(function (item, idx) {
+      const cell = document.createElement('div');
+      cell.className = 'relative aspect-square rounded-xl overflow-hidden border border-rose-200 bg-rose-50';
+      cell.innerHTML =
+        '<img class="w-full h-full object-cover" />' +
+        '<button type="button" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-950/75 hover:bg-red-600 text-white text-xs font-bold flex items-center justify-center cursor-pointer" aria-label="Hapus foto">✕</button>';
+      cell.querySelector('img').src = item.url;
+      cell.querySelector('button').addEventListener('click', function () {
+        pendingPhotos.splice(idx, 1);
+        renderPendingPhotoGrid();
+      });
+      fPhotoGrid.appendChild(cell);
+    });
   }
 
   function openAddModal(memoryToEdit) {
     addForm.reset();
-    pendingPhotoFile = null;
-    pendingPhotoDataUrl = '';
+    pendingPhotos = [];
     fPhotoFile.value = '';
 
     if (memoryToEdit) {
@@ -674,15 +724,16 @@
       document.getElementById('f-location').value = memoryToEdit.location || '';
       document.getElementById('f-author').value = memoryToEdit.author || '';
       document.getElementById('f-story').value = memoryToEdit.story || '';
-      pendingPhotoDataUrl = memoryToEdit.photo_url || '';
-      resetPhotoPreview(pendingPhotoDataUrl);
+      pendingPhotos = getMemoryPhotos(memoryToEdit).map(function (url) {
+        return { url: url, blob: null };
+      });
     } else {
       editingMemoryId = null;
       addModalTitle.textContent = 'Tambah Kenangan Baru';
       btnSubmitMemory.textContent = 'Simpan Kenangan';
       document.getElementById('f-date').value = new Date().toISOString().slice(0, 10);
-      resetPhotoPreview('');
     }
+    renderPendingPhotoGrid();
     addModal.classList.remove('hidden');
   }
 
@@ -776,19 +827,19 @@
     if (e.target === addModal) closeAddModal();
   });
 
-  fPhotoFile.addEventListener('change', function () {
-    const file = fPhotoFile.files && fPhotoFile.files[0];
-    if (!file) return;
-    pendingPhotoFile = file;
-    compressImageFile(file, 1200, 0.8)
-      .then(function (result) {
-        pendingPhotoDataUrl = result.dataUrl;
-        pendingPhotoFile = result.blob;
-        resetPhotoPreview(result.dataUrl);
-      })
-      .catch(function () {
-        showToast('Gagal membaca file foto.');
-      });
+  fPhotoFile.addEventListener('change', async function () {
+    const files = fPhotoFile.files ? Array.from(fPhotoFile.files) : [];
+    if (files.length === 0) return;
+    for (let i = 0; i < files.length; i += 1) {
+      try {
+        const result = await compressImageFile(files[i], 1200, 0.8);
+        pendingPhotos.push({ url: result.dataUrl, blob: result.blob });
+      } catch (err) {
+        showToast('Sebagian file foto gagal dibaca.');
+      }
+    }
+    fPhotoFile.value = '';
+    renderPendingPhotoGrid();
   });
 
   addForm.addEventListener('submit', async function (e) {
@@ -797,9 +848,14 @@
     btnSubmitMemory.textContent = 'Menyimpan...';
 
     try {
-      let finalPhotoUrl = pendingPhotoDataUrl;
-      if (USE_SUPABASE && pendingPhotoFile) {
-        finalPhotoUrl = await uploadPhotoToSupabase(pendingPhotoFile);
+      const finalPhotos = [];
+      for (let i = 0; i < pendingPhotos.length; i += 1) {
+        const item = pendingPhotos[i];
+        if (USE_SUPABASE && item.blob) {
+          finalPhotos.push(await uploadPhotoToSupabase(item.blob));
+        } else if (item.url) {
+          finalPhotos.push(item.url);
+        }
       }
 
       const payload = {
@@ -809,7 +865,8 @@
         location: document.getElementById('f-location').value.trim(),
         author: document.getElementById('f-author').value.trim(),
         story: document.getElementById('f-story').value.trim(),
-        photo_url: finalPhotoUrl
+        photo_url: finalPhotos[0] || '',
+        photos: finalPhotos
       };
 
       await createOrUpdateMemory(payload, editingMemoryId);
@@ -860,14 +917,31 @@
   });
 
   btnLbPrev.addEventListener('click', function () {
-    if (currentFiltered.length <= 1) return;
-    lightboxIndex = (lightboxIndex - 1 + currentFiltered.length) % currentFiltered.length;
+    const memory = currentFiltered[lightboxIndex];
+    const photoList = memory ? getMemoryPhotos(memory) : [];
+    if (photoList.length > 1 && lightboxPhotoIndex > 0) {
+      lightboxPhotoIndex -= 1;
+    } else if (currentFiltered.length > 1) {
+      lightboxIndex = (lightboxIndex - 1 + currentFiltered.length) % currentFiltered.length;
+      const prevPhotos = getMemoryPhotos(currentFiltered[lightboxIndex]);
+      lightboxPhotoIndex = Math.max(0, prevPhotos.length - 1);
+    } else if (photoList.length > 1) {
+      lightboxPhotoIndex = photoList.length - 1;
+    }
     renderLightboxContent();
   });
 
   btnLbNext.addEventListener('click', function () {
-    if (currentFiltered.length <= 1) return;
-    lightboxIndex = (lightboxIndex + 1) % currentFiltered.length;
+    const memory = currentFiltered[lightboxIndex];
+    const photoList = memory ? getMemoryPhotos(memory) : [];
+    if (photoList.length > 1 && lightboxPhotoIndex < photoList.length - 1) {
+      lightboxPhotoIndex += 1;
+    } else if (currentFiltered.length > 1) {
+      lightboxIndex = (lightboxIndex + 1) % currentFiltered.length;
+      lightboxPhotoIndex = 0;
+    } else if (photoList.length > 1) {
+      lightboxPhotoIndex = 0;
+    }
     renderLightboxContent();
   });
 
