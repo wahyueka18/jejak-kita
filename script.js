@@ -28,6 +28,9 @@
   let lightboxIndex = 0;
   let lightboxPhotoIndex = 0;
 
+  let activeYear = 'Semua';
+  let activeMonth = 'Semua';
+
   // Form edit state (multi-foto)
   let editingMemoryId = null;
   let pendingPhotos = []; // [{ url: string, blob: Blob|null }]
@@ -96,6 +99,9 @@
   const btnConfirmDelete = document.getElementById('btn-confirm-delete');
 
   const toastWrap = document.getElementById('toast-wrap');
+
+  const filterYear = document.getElementById('filter-year');
+  const filterMonth = document.getElementById('filter-month');
 
   // Utilities
   function getMemoryPhotos(memory) {
@@ -450,8 +456,30 @@
     return wrap;
   }
 
+    function populateYearOptions() {
+    if (!filterYear) return;
+    const years = Array.from(
+      new Set(
+        memories
+          .map(function (m) { return (m.event_date || '').slice(0, 4); })
+          .filter(function (y) { return y.length === 4; })
+      )
+    ).sort().reverse();
+
+    const currentVal = activeYear;
+    filterYear.innerHTML = '<option value="Semua">Semua Tahun</option>';
+    years.forEach(function (y) {
+      const opt = document.createElement('option');
+      opt.value = y;
+      opt.textContent = y;
+      filterYear.appendChild(opt);
+    });
+    filterYear.value = years.indexOf(currentVal) !== -1 ? currentVal : 'Semua';
+  }
+
   function renderAll() {
     renderHeaderAndStats();
+    populateYearOptions();
     memoriesContainer.innerHTML = '';
 
     const sorted = memories.slice().sort(function (a, b) {
@@ -472,6 +500,11 @@
     currentFiltered = sorted.filter(function (m) {
       if (activeCategory !== 'Semua' && m.category !== activeCategory) return false;
       if (showFavOnly && !m.is_favorite) return false;
+
+      const dateStr = m.event_date || '';
+      if (activeYear !== 'Semua' && dateStr.slice(0, 4) !== activeYear) return false;
+      if (activeMonth !== 'Semua' && dateStr.slice(5, 7) !== activeMonth) return false;
+
       if (q) {
         const hay = (m.title + ' ' + m.location + ' ' + m.story + ' ' + (m.author || '')).toLowerCase();
         if (hay.indexOf(q) === -1) return false;
@@ -784,6 +817,20 @@
     renderAll();
   });
 
+   if (filterYear) {
+    filterYear.addEventListener('change', function () {
+      activeYear = filterYear.value;
+      renderAll();
+    });
+  }
+
+  if (filterMonth) {
+    filterMonth.addEventListener('change', function () {
+      activeMonth = filterMonth.value;
+      renderAll();
+    });
+  }
+
   btnViewTimeline.addEventListener('click', function () {
     viewMode = 'timeline';
     btnViewTimeline.classList.add('active');
@@ -812,12 +859,14 @@
     searchQuery = '';
     showFavOnly = false;
     searchInput.value = '';
+    if (filterYear) filterYear.value = 'Semua';
+    if (filterMonth) filterMonth.value = 'Semua';
     favFilterIcon.textContent = '🤍';
     btnFavOnly.setAttribute('aria-pressed', 'false');
     btnFavOnly.classList.remove('bg-rose-100', 'border-rose-400');
     categoryPills.querySelectorAll('.filter-pill').forEach(function (el) {
-      el.classList.toggle('active', el.getAttribute('data-cat') === 'Semua');
-    });
+    el.classList.toggle('active', el.getAttribute('data-cat') === 'Semua');
+     });
     renderAll();
   });
 
