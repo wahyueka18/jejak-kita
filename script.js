@@ -87,6 +87,7 @@
   const btnLbFav = document.getElementById('btn-lb-fav');
   const lbFavIcon = document.getElementById('lb-fav-icon');
   const lbFavText = document.getElementById('lb-fav-text');
+  const btnLbDownload = document.getElementById('btn-lb-download');
   const btnLbEdit = document.getElementById('btn-lb-edit');
   const btnLbDelete = document.getElementById('btn-lb-delete');
 
@@ -683,6 +684,7 @@
     const hideArrows = photoList.length <= 1 && currentFiltered.length <= 1;
     btnLbPrev.classList.toggle('hidden', hideArrows);
     btnLbNext.classList.toggle('hidden', hideArrows);
+    const btnLbDownload = document.getElementById('btn-lb-download');
   }
 
   // Add / Edit Modal (Multi-Foto)
@@ -949,6 +951,35 @@
     const memory = currentFiltered[lightboxIndex];
     if (memory) handleToggleFav(memory);
   });
+
+  if (btnLbDownload) {
+  btnLbDownload.addEventListener('click', async function () {
+    const memory = currentFiltered[lightboxIndex];
+    if (!memory) return;
+    const photoList = getMemoryPhotos(memory);
+    const url = photoList[lightboxPhotoIndex];
+    if (!url) return;
+
+    const safeName = (memory.title || 'kenangan').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const filename = safeName + '-' + (lightboxPhotoIndex + 1) + '.jpg';
+
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+      showToast('Foto sedang diunduh ⬇️');
+    } catch (err) {
+      window.open(url, '_blank');
+    }
+  });
+}
 
   btnLbEdit.addEventListener('click', function () {
     const memory = currentFiltered[lightboxIndex];
