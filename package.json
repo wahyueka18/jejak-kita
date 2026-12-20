@@ -1,0 +1,9 @@
+{
+  "name": "jejak-kita",
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "@neondatabase/serverless": "^0.10.4",
+    "cloudinary": "^2.5.1"
+  }
+}

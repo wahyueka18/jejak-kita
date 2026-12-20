@@ -1,11 +1,7 @@
 (function () {
   'use strict';
 
-  const SUPABASE_URL = 'https://wqacujdtzvvjbjmohlpb.supabase.co';
-  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndxYWN1amR0enZ2amJqbW9obHBiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2Mjc0ODQsImV4cCI6MjExMzIwMzQ4NH0.wTVmGJ7uP6EHxGgdqW9X4j30cu4Xq3q9fsKwjFWp5Mo';
-  const STORAGE_BUCKET = 'foto-kenangan';
-
-  const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+   let useBackend = true;
 
   const DEFAULT_SETTINGS = {
     couple_name: 'Aku & Kamu',
@@ -200,62 +196,37 @@
   }
 
   // ============================================================
-  // DATA LAYER (SUPABASE REST + STORAGE / FALLBACK LOKAL)
+  // DATA LAYER (VERCEL API -> NEON + CLOUDINARY / FALLBACK LOKAL)
   // ============================================================
-  function sbHeaders(extra) {
-    const headers = { apikey: SUPABASE_ANON_KEY };
-    if (SUPABASE_ANON_KEY.startsWith('eyJ')) {
-      headers.Authorization = 'Bearer ' + SUPABASE_ANON_KEY;
-    }
-    return Object.assign(headers, extra || {});
-  }
-
-  async function uploadPhotoToSupabase(blob) {
-    const filename = 'momen_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + '.jpg';
-    const uploadUrl = SUPABASE_URL + '/storage/v1/object/' + STORAGE_BUCKET + '/' + filename;
-    const res = await fetch(uploadUrl, {
+  async function uploadPhotoToServer(dataUrl) {
+    const res = await fetch('/api/upload', {
       method: 'POST',
-      headers: sbHeaders({ 'Content-Type': 'image/jpeg' }),
-      body: blob
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl: dataUrl })
     });
-    if (!res.ok) {
-      throw new Error('Gagal mengunggah foto ke Supabase Storage');
-    }
-    return SUPABASE_URL + '/storage/v1/object/public/' + STORAGE_BUCKET + '/' + filename;
+    if (!res.ok) throw new Error('Gagal mengunggah foto');
+    const data = await res.json();
+    return data.url;
   }
 
   async function fetchAllData() {
-    if (!USE_SUPABASE) {
-      albumSettings = Object.assign({}, DEFAULT_SETTINGS, loadLocal(LOCAL_SETTINGS_KEY, {}));
-      memories = loadLocal(LOCAL_MEMORIES_KEY, []);
-      updateDbBadge(false);
-      renderAll();
-      return;
-    }
-
     loadingState.classList.remove('hidden');
     try {
       const [memRes, setRes] = await Promise.all([
-        fetch(SUPABASE_URL + '/rest/v1/kenangan?select=*&order=event_date.asc,created_at.asc', {
-          headers: sbHeaders()
-        }),
-        fetch(SUPABASE_URL + '/rest/v1/album_settings?id=eq.1&select=*', {
-          headers: sbHeaders()
-        })
+        fetch('/api/kenangan'),
+        fetch('/api/settings')
       ]);
-
-      if (!memRes.ok) throw new Error('Gagal memuat tabel kenangan');
+      if (!memRes.ok) throw new Error('Gagal memuat kenangan');
       memories = await memRes.json();
 
       if (setRes.ok) {
-        const rows = await setRes.json();
-        if (Array.isArray(rows) && rows.length > 0) {
-          albumSettings = Object.assign({}, DEFAULT_SETTINGS, rows[0]);
-        }
+        const row = await setRes.json();
+        if (row) albumSettings = Object.assign({}, DEFAULT_SETTINGS, row);
       }
+      useBackend = true;
       updateDbBadge(true);
     } catch (err) {
-      showToast('Gagal terhubung ke Supabase, beralih ke mode lokal.');
+      useBackend = false;
       albumSettings = Object.assign({}, DEFAULT_SETTINGS, loadLocal(LOCAL_SETTINGS_KEY, {}));
       memories = loadLocal(LOCAL_MEMORIES_KEY, []);
       updateDbBadge(false);
@@ -267,16 +238,13 @@
 
   async function saveSettingsData(nextSettings) {
     albumSettings = Object.assign({}, albumSettings, nextSettings);
-    if (!USE_SUPABASE) {
+    if (!useBackend) {
       saveLocal(LOCAL_SETTINGS_KEY, albumSettings);
       return;
     }
-    const res = await fetch(SUPABASE_URL + '/rest/v1/album_settings?id=eq.1', {
+    const res = await fetch('/api/settings', {
       method: 'PATCH',
-      headers: sbHeaders({
-        'Content-Type': 'application/json',
-        Prefer: 'return=minimal'
-      }),
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         couple_name: albumSettings.couple_name,
         start_date: albumSettings.start_date,
@@ -284,11 +252,11 @@
         hero_subtitle: albumSettings.hero_subtitle
       })
     });
-    if (!res.ok) throw new Error('Gagal menyimpan pengaturan ke Supabase');
+    if (!res.ok) throw new Error('Gagal menyimpan pengaturan');
   }
 
   async function createOrUpdateMemory(payload, existingId) {
-    if (!USE_SUPABASE) {
+    if (!useBackend) {
       if (existingId) {
         memories = memories.map(function (m) {
           return String(m.id) === String(existingId) ? Object.assign({}, m, payload) : m;
@@ -306,49 +274,40 @@
     }
 
     if (existingId) {
-      const res = await fetch(SUPABASE_URL + '/rest/v1/kenangan?id=eq.' + encodeURIComponent(existingId), {
+      const res = await fetch('/api/kenangan?id=' + encodeURIComponent(existingId), {
         method: 'PATCH',
-        headers: sbHeaders({
-          'Content-Type': 'application/json',
-          Prefer: 'return=representation'
-        }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error('Gagal memperbarui kenangan');
       const updated = await res.json();
-      if (updated[0]) {
+      if (updated) {
         memories = memories.map(function (m) {
-          return String(m.id) === String(existingId) ? updated[0] : m;
+          return String(m.id) === String(existingId) ? updated : m;
         });
       }
     } else {
-      const res = await fetch(SUPABASE_URL + '/rest/v1/kenangan', {
+      const res = await fetch('/api/kenangan', {
         method: 'POST',
-        headers: sbHeaders({
-          'Content-Type': 'application/json',
-          Prefer: 'return=representation'
-        }),
-        body: JSON.stringify(Object.assign({ is_favorite: false }, payload))
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error('Gagal menyimpan kenangan');
       const inserted = await res.json();
-      if (inserted[0]) memories.push(inserted[0]);
+      if (inserted) memories.push(inserted);
     }
   }
 
   async function toggleFavoriteData(memory) {
     const nextVal = !memory.is_favorite;
     memory.is_favorite = nextVal;
-    if (!USE_SUPABASE) {
+    if (!useBackend) {
       saveLocal(LOCAL_MEMORIES_KEY, memories);
       return;
     }
-    const res = await fetch(SUPABASE_URL + '/rest/v1/kenangan?id=eq.' + encodeURIComponent(memory.id), {
+    const res = await fetch('/api/kenangan?id=' + encodeURIComponent(memory.id), {
       method: 'PATCH',
-      headers: sbHeaders({
-        'Content-Type': 'application/json',
-        Prefer: 'return=minimal'
-      }),
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ is_favorite: nextVal })
     });
     if (!res.ok) {
@@ -358,22 +317,22 @@
   }
 
   async function deleteMemoryData(id) {
-    if (!USE_SUPABASE) {
+    if (!useBackend) {
       memories = memories.filter(function (m) {
         return String(m.id) !== String(id);
       });
       saveLocal(LOCAL_MEMORIES_KEY, memories);
       return;
     }
-    const res = await fetch(SUPABASE_URL + '/rest/v1/kenangan?id=eq.' + encodeURIComponent(id), {
-      method: 'DELETE',
-      headers: sbHeaders()
+    const res = await fetch('/api/kenangan?id=' + encodeURIComponent(id), {
+      method: 'DELETE'
     });
     if (!res.ok) throw new Error('Gagal menghapus kenangan');
     memories = memories.filter(function (m) {
       return String(m.id) !== String(id);
     });
   }
+
 
   // ============================================================
   // RENDER UI
@@ -902,11 +861,12 @@
       const finalPhotos = [];
       for (let i = 0; i < pendingPhotos.length; i += 1) {
         const item = pendingPhotos[i];
-        if (USE_SUPABASE && item.blob) {
-          finalPhotos.push(await uploadPhotoToSupabase(item.blob));
+                if (useBackend && item.blob) {
+          finalPhotos.push(await uploadPhotoToServer(item.url));
         } else if (item.url) {
           finalPhotos.push(item.url);
         }
+
       }
 
       const payload = {
