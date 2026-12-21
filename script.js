@@ -26,6 +26,8 @@
 
   let activeYear = 'Semua';
   let activeMonth = 'Semua';
+  let sortOrder = 'desc'; // 'desc' = Terbaru, 'asc' = Terlama
+
 
   // Form edit state (multi-foto)
   let editingMemoryId = null;
@@ -98,6 +100,10 @@
 
   const filterYear = document.getElementById('filter-year');
   const filterMonth = document.getElementById('filter-month');
+  const btnSortOrder = document.getElementById('btn-sort-order');
+  const sortOrderIcon = document.getElementById('sort-order-icon');
+  const sortOrderLabel = document.getElementById('sort-order-label');
+
 
   // Utilities
   function getMemoryPhotos(memory) {
@@ -441,9 +447,13 @@
     populateYearOptions();
     memoriesContainer.innerHTML = '';
 
-    const sorted = memories.slice().sort(function (a, b) {
-      return (a.event_date || '').localeCompare(b.event_date || '');
+      const sorted = memories.slice().sort(function (a, b) {
+      const cmp = (a.event_date || '').localeCompare(b.event_date || '');
+      if (cmp !== 0) return sortOrder === 'desc' ? -cmp : cmp;
+      const timeCmp = (a.created_at || '').localeCompare(b.created_at || '');
+      return sortOrder === 'desc' ? -timeCmp : timeCmp;
     });
+
 
     if (sorted.length === 0) {
       controlsBar.classList.add('hidden');
@@ -789,6 +799,16 @@
       renderAll();
     });
   }
+
+  if (btnSortOrder) {
+    btnSortOrder.addEventListener('click', function () {
+      sortOrder = sortOrder === 'desc' ? 'asc' : 'desc';
+      if (sortOrderIcon) sortOrderIcon.textContent = sortOrder === 'desc' ? '↓' : '↑';
+      if (sortOrderLabel) sortOrderLabel.textContent = sortOrder === 'desc' ? 'Terbaru' : 'Terlama';
+      renderAll();
+    });
+  }
+
 
   btnViewTimeline.addEventListener('click', function () {
     viewMode = 'timeline';
