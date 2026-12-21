@@ -1052,6 +1052,66 @@
     if (e.key === 'ArrowRight') btnLbNext.click();
   });
 
+    // Modal Daftar Lokasi Dikunjungi
+  const btnOpenPlaces = document.getElementById('btn-open-places');
+  const placesModal = document.getElementById('places-modal');
+  const btnClosePlaces = document.getElementById('btn-close-places');
+  const placesList = document.getElementById('places-list');
+
+  function openPlacesModal() {
+    if (!placesModal || !placesList) return;
+    const map = {};
+    memories.forEach(function (m) {
+      const raw = (m.location || '').trim();
+      if (!raw) return;
+      const key = raw.toLowerCase();
+      if (!map[key]) map[key] = { name: raw, count: 0 };
+      map[key].count += 1;
+    });
+
+    const items = Object.values(map).sort(function (a, b) {
+      return b.count - a.count || a.name.localeCompare(b.name);
+    });
+
+    placesList.innerHTML = '';
+    if (items.length === 0) {
+      placesList.innerHTML = '<p class="text-sm text-rose-400 text-center py-6">Belum ada lokasi yang tercatat.</p>';
+    } else {
+      items.forEach(function (item) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-rose-50/60 hover:bg-rose-100/80 border border-rose-100 text-left transition cursor-pointer';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'text-sm font-semibold text-rose-950 truncate';
+        nameSpan.textContent = '📍 ' + item.name;
+
+        const countSpan = document.createElement('span');
+        countSpan.className = 'shrink-0 px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-xs font-bold';
+        countSpan.textContent = item.count + 'x';
+
+        btn.appendChild(nameSpan);
+        btn.appendChild(countSpan);
+        btn.addEventListener('click', function () {
+          searchQuery = item.name;
+          searchInput.value = item.name;
+          placesModal.classList.add('hidden');
+          renderAll();
+        });
+        placesList.appendChild(btn);
+      });
+    }
+    placesModal.classList.remove('hidden');
+  }
+
+  if (btnOpenPlaces) btnOpenPlaces.addEventListener('click', openPlacesModal);
+  if (btnClosePlaces) btnClosePlaces.addEventListener('click', function () { placesModal.classList.add('hidden'); });
+  if (placesModal) {
+    placesModal.addEventListener('click', function (e) {
+      if (e.target === placesModal) placesModal.classList.add('hidden');
+    });
+  }
+
   // Init
   fetchAllData();
 })();
